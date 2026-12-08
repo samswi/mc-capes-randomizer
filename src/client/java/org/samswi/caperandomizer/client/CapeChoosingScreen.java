@@ -13,9 +13,9 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.ReloadableTexture;
 import net.minecraft.client.renderer.texture.TextureContents;
+import net.minecraft.client.renderer.texture.TextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -39,7 +39,7 @@ public class CapeChoosingScreen extends Screen {
     public final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
 
     public CapeChoosingScreen(Screen lastScreen) {
-        super(Component.nullToEmpty("hi hi hello :)"));
+        super(Component.nullToEmpty(null));
         this.lastScreen = lastScreen;
 
         layout.addTitleHeader(Component.nullToEmpty("Select favorite capes"), minecraft.font);
@@ -123,11 +123,11 @@ public class CapeChoosingScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, Screen.FOOTER_SEPARATOR, 0, this.height - this.layout.getFooterHeight(), 0.0F, 0.0F, this.width, 2, 32, 2);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, Screen.HEADER_SEPARATOR, 0, this.layout.getHeaderHeight() - 2, 0.0F, 0.0F, this.width, 2, 32, 2);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        graphics.blit(GuiPipeline.TEXTURED, Screen.FOOTER_SEPARATOR, 0, this.height - this.layout.getFooterHeight(), 0.0F, 0.0F, this.width, 2, 32, 2);
+        graphics.blit(GuiPipeline.TEXTURED, Screen.HEADER_SEPARATOR, 0, this.layout.getHeaderHeight() - 2, 0.0F, 0.0F, this.width, 2, 32, 2);
         this.extractMenuBackground(graphics, 0, this.layout.getHeaderHeight(), this.width, layout.getContentHeight());
-        super.extractRenderState(graphics, mouseX, mouseY, a);
+        super.extractRenderState(graphics);
     }
 
     public class CapeWidget extends AbstractButton implements ContainerEventHandler {
@@ -136,7 +136,6 @@ public class CapeChoosingScreen extends Screen {
         boolean isDefault;
         public Button defaultButton;
         public Cape associatedCape;
-        ReloadableTexture capeTexture;
         List<GuiEventListener> children = new ArrayList<GuiEventListener>(1);
 
         public CapeWidget(int i, int j, int k, int l, boolean toggled, Cape cape) {
@@ -144,13 +143,9 @@ public class CapeChoosingScreen extends Screen {
             this.toggled = toggled;
             this.associatedCape = cape;
 
-            capeTexture = new ReloadableTexture(Identifier.parse("capes:" + associatedCape.id)) {
-                @Override
-                public TextureContents loadContents(ResourceManager resourceManager) throws IOException {
-                    return new TextureContents(NativeImage.read(Files.newInputStream(Path.of(CapeRandomizerClient.capeTexturesFolder + "/" + associatedCape.id + ".png"))), null);
-                }
-            };
-            Minecraft.getInstance().getTextureManager().registerAndLoad(Identifier.parse("capes:" + associatedCape.id), capeTexture);
+            Minecraft.getInstance().getTextureManager().registerProvider(
+                    Identifier.parse("capes:" + associatedCape.id),
+                    new CapeTextureProvider(Path.of(CapeRandomizerClient.capeTexturesFolder + "/" + associatedCape.id + ".png")));
             defaultButton = Button.builder(Component.nullToEmpty("Set default"), (button) -> {
                  undefaultEverything();
                 CapeRandomizerClient.favoriteCapes.addProperty("default", associatedCape.id);
@@ -163,13 +158,13 @@ public class CapeChoosingScreen extends Screen {
         }
 
         @Override
-        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float deltaTicks) {
+        protected void extractContents(GuiGraphicsExtractor graphics) {
             graphics.fill(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1, toggled ? 0x4400FF00 : 0x44FF0000);
             if (defaultButton.isHovered()) isHovered = false;
-            graphics.outline(getX() , getY(), getWidth(), getHeight(), isHoveredOrFocused() ? 0xFFFFFFFF : 0xFF000000);
+            graphics.outline(getX() , getY(), getWidth(), getHeight(), isHighlighted() ? 0xFFFFFFFF : 0xFF000000);
             defaultButton.setPosition(getX() + 5, getY() + 111);
-            defaultButton.extractRenderState(graphics, mouseX, mouseY, deltaTicks);
-            graphics.blit(RenderPipelines.GUI_TEXTURED, Identifier.parse("capes:" + associatedCape.id), getX() + 10, getY() + 10, (float)1, (float)1, 60, 96, 10, 16, 64, 32, toggled ? 0xFFFFFFFF : 0x44FFFFFF);
+            defaultButton.extractRenderState(graphics);
+            graphics.blit(GuiPipeline.TEXTURED, Identifier.parse("capes:" + associatedCape.id), getX() + 10, getY() + 10, (float)1, (float)1, 60, 96, 10, 16, 64, 32, toggled ? 0xFFFFFFFF : 0x44FFFFFF);
         }
 
         @Override
@@ -222,5 +217,39 @@ public class CapeChoosingScreen extends Screen {
         }
     }
 
+    static class CapeTextureProvider implements TextureProvider<TextureContents, TextureResources> {
+        private final Path path;
+
+        CapeTextureProvider(Path path) {
+            this.path = path;
+        }
+
+        @Override
+        public TextureContents prepareState(ResourceManager resourceManager, Identifier id) throws IOException {
+            try (var in = Files.newInputStream(path)) {
+                return new TextureContents(NativeImage.read(in), null);
+            }
+        }
+
+        @Override
+        public TextureContents missingState() {
+            return TextureContents.createMissing();
+        }
+
+        @Override
+        public net.minecraft.client.renderer.texture.TextureResources createTexture(TextureContents contents, Identifier id) {
+            return net.minecraft.client.renderer.texture.TextureResources.from2dImage(id::toString, contents.image());
+        }
+
+        @Override
+        public void dumpContents(Identifier id, Path outPath, net.minecraft.client.renderer.texture.TextureResources handle) {
+            handle.dumpContents(id, outPath);
+        }
+
+        @Override
+        public void releaseTexture(net.minecraft.client.renderer.texture.TextureResources handle) {
+            handle.close();
+        }
+    }
 
 }
